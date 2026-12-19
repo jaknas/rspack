@@ -3,7 +3,8 @@ use rspack_core::{
   AsContextDependency, AsModuleDependency, Compilation, Dependency, DependencyCategory,
   DependencyCodeGeneration, DependencyId, DependencyRange, DependencyType, RuntimeSpec,
 };
-use rspack_hash::{RspackHash, RspackHasher, rspack_hash_object};
+use rspack_hash::{RspackHash, RspackHasher};
+use rspack_util::itoa;
 
 #[cacheable]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, RspackHash)]
@@ -76,10 +77,32 @@ impl DependencyCodeGeneration for CssIcssSymbolDependency {
     _compilation: &Compilation,
     _runtime: Option<&RuntimeSpec>,
   ) {
-    rspack_hash_object!(hasher, {
-      "range" => &self.range,
-      "kind" => &self.kind,
-    });
+    let kind: &[u8] = match self.kind {
+      CssIcssSymbolKind::LocalDeclaration => b"LocalDeclaration",
+      CssIcssSymbolKind::LocalReference => b"LocalReference",
+      CssIcssSymbolKind::IcssReference => b"IcssReference",
+      CssIcssSymbolKind::IcssSelectorReference => b"IcssSelectorReference",
+      CssIcssSymbolKind::IcssDashedReference => b"IcssDashedReference",
+      CssIcssSymbolKind::LocalGridStart => b"LocalGridStart",
+      CssIcssSymbolKind::LocalGridEnd => b"LocalGridEnd",
+    };
+    // Match the derived range and kind encoding. The longest case needs
+    // 68 bytes including two 10-digit offsets and IcssSelectorReference.
+    let mut buf = [0u8; 72];
+    let mut len = 0;
+    let mut push = |bytes: &[u8]| {
+      buf[len..len + bytes.len()].copy_from_slice(bytes);
+      len += bytes.len();
+    };
+    let mut digits = itoa::Buffer::new();
+    push(b"{range:{start:");
+    push(digits.format(self.range.start).as_bytes());
+    push(b",end:");
+    push(digits.format(self.range.end).as_bytes());
+    push(b"},kind:");
+    push(kind);
+    push(b"}");
+    hasher.write(&buf[..len]);
   }
 }
 impl AsContextDependency for CssIcssSymbolDependency {}
